@@ -1,6 +1,8 @@
-# Recovering and comparing archived versions of web pages
+# Detecting and dating changes to archived web pages
 
-Sample code and data for a proposed [Programming Historian](https://programminghistorian.org/) lesson, *Recovering and Comparing Archived Versions of Web Pages with the Wayback Machine CDX API and Python*. The lesson is at the proposal stage. Nothing here has been reviewed yet.
+Sample code and data for a proposed [Programming Historian](https://programminghistorian.org/) lesson, *Detecting and Dating Changes to Archived Web Pages with the Wayback Machine and Python*. The lesson is at the proposal stage. Nothing here has been reviewed yet.
+
+It builds on a forthcoming Programming Historian lesson by Richard Lewei Huang and Yufeng Zhao, *Scraping Media Resources on Archived Web Pages on the Wayback Machine*, which covers the CDX API and downloading in detail. This lesson focuses on how one page changes from capture to capture.
 
 The lesson shows how to:
 
