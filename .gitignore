@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.venv/
+# raw archived pages: regenerate with step 2 (decide later whether to publish them with the lesson)
+data/pages/
