@@ -39,7 +39,7 @@ python code/step4_compare_versions.py  # -> data/changes.csv
 
 Steps 1 and 2 query the Wayback Machine one request at a time, with a two-second pause between requests. Step 2 caches every page it downloads, so it can be stopped and run again. Steps 3 and 4 work offline.
 
-`data/` holds the CSV output of a run in December 2026 (`captures.csv`, `versions.csv`, `changes.csv`), so step 4 can be followed without the network. The downloaded pages are not included yet. Step 2 rebuilds them.
+`data/` holds the output of a run in December 2026: the CSV files (`captures.csv`, `versions.csv`, `changes.csv`) and the 66 archived pages that step 2 downloaded (`data/pages/`, about 1 MB). With these, steps 3 and 4 can be followed without the network. Run steps 1 and 2 again to fetch the pages yourself.
 
 ## The full dataset and the research behind it
 

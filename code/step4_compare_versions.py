@@ -26,14 +26,21 @@ from collections import defaultdict
 
 from common import DATA, SAMPLE, normalise_text
 
+# Compare by "words" (the default) or by "characters". Use characters
+# for languages written without spaces between words, such as Chinese
+# or Japanese, where splitting on spaces does not find words.
+COMPARE_BY = "words"
 
-def measure_similarity(a, b):
-    """Return the share of words two texts have in common, in order.
 
+def measure_similarity(a, b, unit=COMPARE_BY):
+    """Return the share of two texts that matches, in order.
+
+    The texts are compared as sequences of words or of characters.
     1.0 means identical, 0.0 means nothing shared.
     """
-    matcher = difflib.SequenceMatcher(None, a.split(), b.split(),
-                                      autojunk=False)
+    if unit == "words":
+        a, b = a.split(), b.split()
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
     return matcher.ratio()
 
 
