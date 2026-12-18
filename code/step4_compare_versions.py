@@ -1,17 +1,20 @@
-"""Step 4. Compare each version with the one before it, say what kind of change it is, and date it.
+"""Step 4. Compare each version with the one before it and date edits.
 
-Every new digest means the archive received different bytes. Most such changes are not edits to the essay.
-Each change is sorted into one kind, in this order:
+Every new digest means the archive received different bytes. Most such
+changes are not edits to the essay. Each change is sorted into one
+kind, in this order:
 
-  page only            the essay's text and name are identical, only the page around them changed
-  microfilm note only  the text differs only by the stock note about microfilm
-  encoding only        the same words, with characters encoded differently (e.g. ``Cityâ€™s`` vs ``City's``,
-                       or a quotation mark lost as the replacement character ``\ufffd``)
-  name only            the text is the same, the essay's name (heading) changed
+  page only            text and name identical, only the page changed
+  microfilm note only  the text differs only by the stock microfilm note
+  encoding only        the same words, characters encoded differently,
+                       e.g. 'Cityâ€™s' for "City's", or a quotation mark
+                       lost as the replacement character U+FFFD
+  name only            same text, the essay's name (heading) changed
   text edit            the words changed
 
-A text edit happened after the last capture that still shows the old text and before the first capture that
-shows the new one. That window is all the archive can tell us about when the edit was made.
+A text edit happened after the last capture that still shows the old
+text and before the first capture that shows the new one. That window
+is all the archive can tell us about when the edit was made.
 
     python code/step4_compare_versions.py   ->  data/changes.csv
 """
@@ -21,91 +24,123 @@ import difflib
 import re
 from collections import defaultdict
 
-from common import DATA, SAMPLE, normalise
+from common import DATA, SAMPLE, normalise_text
 
 
-def similarity(a, b):
-    """Share of words the two texts have in common, in order: 1.0 = identical, 0.0 = nothing shared."""
-    return difflib.SequenceMatcher(None, a.split(), b.split(), autojunk=False).ratio()
+def measure_similarity(a, b):
+    """Return the share of words two texts have in common, in order.
+
+    1.0 means identical, 0.0 means nothing shared.
+    """
+    matcher = difflib.SequenceMatcher(None, a.split(), b.split(),
+                                      autojunk=False)
+    return matcher.ratio()
 
 
-def same_text(a, b):
-    """True if two normalised texts are the same text. A page decoded with the wrong character set can show
-    U+FFFD (the replacement character) where a quotation mark or accent was, and that loss cannot be undone.
-    Where one text has U+FFFD, the texts are compared without punctuation, spacing or those characters."""
+def is_same_text(a, b):
+    """Return True if two normalised texts are the same text.
+
+    A page decoded with the wrong character set can show U+FFFD (the
+    replacement character) where a quotation mark or accent was, and
+    that loss cannot be undone. Where one text has U+FFFD, the texts
+    are compared without punctuation, spacing or those characters.
+    """
     if a == b:
         return True
-    if "\ufffd" not in a + b:
+    if "�" not in a + b:
         return False
-    squash = lambda t: re.sub(r"[\W_]+", "", t.replace("\ufffd", ""))
+
+    def squash(text):
+        return re.sub(r"[\W_]+", "", text.replace("�", ""))
+
     return squash(a) == squash(b)
 
 
-def kind_of_change(old, new):
-    plain_old, plain_new = normalise(old["text"], drop_note=False), normalise(new["text"], drop_note=False)
+def classify_change(old, new):
+    """Return the kind of change between two versions of a page."""
     same_name = old["name"].strip() == new["name"].strip()
     if old["text"] == new["text"]:
         return "page only" if same_name else "name only"
-    if not same_text(normalise(old["text"]), normalise(new["text"])):
+    if not is_same_text(normalise_text(old["text"]),
+                        normalise_text(new["text"])):
         return "text edit"
     if not same_name:
         return "name only"
-    if not same_text(plain_old, plain_new):
+    if not is_same_text(normalise_text(old["text"], drop_note=False),
+                        normalise_text(new["text"], drop_note=False)):
         return "microfilm note only"
     return "encoding only"
 
 
-def day(ts):
-    return dt.date(int(ts[:4]), int(ts[4:6]), int(ts[6:8]))
+def convert_to_date(stamp):
+    """Turn a Wayback timestamp (YYYYMMDDhhmmss) into a date."""
+    return dt.date(int(stamp[:4]), int(stamp[4:6]), int(stamp[6:8]))
+
+
+def read_rows(path):
+    with open(path, encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
 
 
 def main():
-    captures = defaultdict(list)
-    for row in csv.DictReader(open(DATA / "captures.csv", encoding="utf-8")):
-        captures[int(row["essay_id"])].append(row["timestamp"])
-    versions = defaultdict(list)
-    for row in csv.DictReader(open(DATA / "versions.csv", encoding="utf-8")):
-        versions[int(row["essay_id"])].append(row)
-    expected = {int(r["essay_id"]): r["change_in_published_dataset"]
-                for r in csv.DictReader(open(SAMPLE, encoding="utf-8"))}
+    stamps_by_id = defaultdict(list)
+    for row in read_rows(DATA / "captures.csv"):
+        stamps_by_id[int(row["essay_id"])].append(row["timestamp"])
+    versions_by_id = defaultdict(list)
+    for row in read_rows(DATA / "versions.csv"):
+        versions_by_id[int(row["essay_id"])].append(row)
+    expected = {int(row["essay_id"]): row["change_in_published_dataset"]
+                for row in read_rows(SAMPLE)}
 
     changes = []
-    for essay_id, vs in sorted(versions.items()):
-        vs.sort(key=lambda v: v["timestamp"])
-        stamps = sorted(captures[essay_id])
-        for old, new in zip(vs, vs[1:]):
-            kind = kind_of_change(old, new)
-            # the last capture before the new content appeared still showed the old content
-            before = max(t for t in stamps if t < new["timestamp"])
-            row = {"essay_id": essay_id, "from": old["timestamp"], "to": new["timestamp"], "kind": kind,
-                   "word_similarity": round(similarity(normalise(old["text"]), normalise(new["text"])), 3),
-                   "changed_after": "", "changed_before": "", "window_days": ""}
+    for essay_id, versions in sorted(versions_by_id.items()):
+        versions.sort(key=lambda v: v["timestamp"])
+        stamps = sorted(stamps_by_id[essay_id])
+        for old, new in zip(versions, versions[1:]):
+            kind = classify_change(old, new)
+            score = measure_similarity(normalise_text(old["text"]),
+                                       normalise_text(new["text"]))
+            row = {"essay_id": essay_id, "from": old["timestamp"],
+                   "to": new["timestamp"], "kind": kind,
+                   "word_similarity": round(score, 3),
+                   "changed_after": "", "changed_before": "",
+                   "window_days": ""}
             if kind == "text edit":
-                row.update(changed_after=before[:8], changed_before=new["timestamp"][:8],
-                           window_days=(day(new["timestamp"]) - day(before)).days)
+                # the last capture before the new content appeared
+                # still showed the old content
+                before = max(s for s in stamps if s < new["timestamp"])
+                days = (convert_to_date(new["timestamp"])
+                        - convert_to_date(before)).days
+                row.update(changed_after=before[:8],
+                           changed_before=new["timestamp"][:8],
+                           window_days=days)
             changes.append(row)
 
-    with open(DATA / "changes.csv", "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(changes[0]))
-        w.writeheader()
-        w.writerows(changes)
+    with open(DATA / "changes.csv", "w", newline="",
+              encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(changes[0]))
+        writer.writeheader()
+        writer.writerows(changes)
 
     counts = defaultdict(int)
-    for c in changes:
-        counts[c["kind"]] += 1
+    for change in changes:
+        counts[change["kind"]] += 1
     print(len(changes), "changes between versions:")
-    for k, n in sorted(counts.items(), key=lambda x: -x[1]):
-        print(f"  {k:20} {n}")
-    windows = sorted(c["window_days"] for c in changes if c["kind"] == "text edit")
+    for kind, number in sorted(counts.items(), key=lambda x: -x[1]):
+        print(f"  {kind:20} {number}")
+    windows = sorted(c["window_days"] for c in changes
+                     if c["kind"] == "text edit")
     if windows:
-        print(f"text edits dated to windows of {windows[0]} to {windows[-1]} days "
-              f"(median {windows[len(windows) // 2]})")
-    # check against the published dataset: does each essay show the kind of change it was chosen for?
+        median = windows[len(windows) // 2]
+        print(f"text edits dated to windows of {windows[0]} to "
+              f"{windows[-1]} days (median {median})")
+    # check against the published dataset
     found = defaultdict(set)
-    for c in changes:
-        found[c["essay_id"]].add(c["kind"])
-    missing = [i for i, k in expected.items() if k not in found[i]]
-    print("essays whose expected change was not found:", missing or "none")
+    for change in changes:
+        found[change["essay_id"]].add(change["kind"])
+    missing = [i for i, kind in expected.items() if kind not in found[i]]
+    print("essays whose expected change was not found:",
+          missing or "none")
 
 
 if __name__ == "__main__":
